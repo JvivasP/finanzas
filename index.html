@@ -72,11 +72,15 @@
       <input id="email" type="email" placeholder="tu@correo.com" autocomplete="email">
       <button class="primary" id="sendLink">Enviar enlace</button>
       <div id="loginMsg" class="err"></div>
+      <button id="demoBtn" style="background:#fff;color:var(--accent);border:1px solid var(--line);font-weight:600">Ver demo (datos de ejemplo)</button>
     </div>
   </section>
 
   <!-- APP -->
   <section id="app" class="hidden">
+    <div id="demoBanner" class="hidden" style="background:#fff3e0;color:#8a4b0f;border-radius:14px;padding:10px 14px;font-size:14px;margin-bottom:12px">
+      Modo demo: datos de ejemplo que no se guardan en tu cuenta.
+    </div>
 
     <!-- INICIO -->
     <div id="vHome">
@@ -163,6 +167,7 @@ const SUPABASE_URL = 'https://dwsbjnvyklhstuslcjdj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_CewhNpBuhZ72fEm3xQu7qw_J28gRNcl';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
+let DEMO = false, demoRows = [], demoBudgets = {};
 
 // id, nombre, color, emoji
 const CATS = [
@@ -195,7 +200,8 @@ $('sendLink').onclick = async () => {
   const { error } = await sb.auth.signInWithOtp({ email: $('email').value.trim(), options: { emailRedirectTo: location.href.split('#')[0] } });
   $('loginMsg').textContent = error ? error.message : 'Revisa tu correo y abre el enlace.';
 };
-$('logout').onclick = () => sb.auth.signOut();
+$('logout').onclick = () => (DEMO ? exitDemo() : sb.auth.signOut());
+$('demoBtn').onclick = () => startDemo();
 
 // ---- setup ----
 const now = new Date();
@@ -235,10 +241,14 @@ $('year').onchange = refreshYear;
 
 // ---- data ----
 async function budgets() {
+  if (DEMO) return { ...demoBudgets };
   const { data } = await sb.from('budgets').select('category, monthly_limit');
   return Object.fromEntries((data || []).map(b => [b.category, Number(b.monthly_limit)]));
 }
 async function payments(from, to) {
+  if (DEMO) return demoRows
+    .filter(r => r.occurred_at >= from && r.occurred_at < to)
+    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
   const { data, error } = await sb.from('payments').select('*')
     .gte('occurred_at', from).lt('occurred_at', to).order('occurred_at', { ascending:false });
   if (error) throw error;
@@ -314,16 +324,19 @@ document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => {
 $('saveTx').onclick = async () => {
   const amount = Number($('amount').value);
   if (!(amount > 0)) { $('addMsg').textContent = 'Escribe un monto mayor que cero.'; return; }
-  const { data: { user } } = await sb.auth.getUser();
-  const { error } = await sb.from('payments').insert({
-    user_id: user.id,
-    amount,
-    kind,
+  const payload = {
+    amount, kind,
     category: kind === 'ingreso' ? 'income' : chosen,
     merchant: $('merchant').value.trim(),
     occurred_at: new Date($('date').value + 'T12:00:00').toISOString(),
     source: 'manual'
-  });
+  };
+  let error = null;
+  if (DEMO) demoRows.push({ id: Date.now(), ...payload });
+  else {
+    const { data: { user } } = await sb.auth.getUser();
+    ({ error } = await sb.from('payments').insert({ user_id: user.id, ...payload }));
+  }
   $('addMsg').textContent = error ? error.message : '¡Guardado!';
   if (!error) { $('amount').value = ''; $('merchant').value = ''; }
 };
@@ -338,14 +351,64 @@ async function buildBudgetEditor() {
      </div>`).join('');
 }
 $('saveBudgets').onclick = async () => {
-  const { data: { user } } = await sb.auth.getUser();
-  const rows = [...document.querySelectorAll('[data-cat]')]
-    .filter(i => i.value !== '')
-    .map(i => ({ user_id: user.id, category: i.dataset.cat, monthly_limit: Number(i.value) }));
-  const { error } = await sb.from('budgets').upsert(rows);
+  const picked = [...document.querySelectorAll('[data-cat]')].filter(i => i.value !== '');
+  let error = null;
+  if (DEMO) picked.forEach(i => demoBudgets[i.dataset.cat] = Number(i.value));
+  else {
+    const { data: { user } } = await sb.auth.getUser();
+    const rows = picked.map(i => ({ user_id: user.id, category: i.dataset.cat, monthly_limit: Number(i.value) }));
+    ({ error } = await sb.from('budgets').upsert(rows));
+  }
   $('budgetMsg').textContent = error ? error.message : 'Presupuestos guardados.';
   $('budgetMsg').style.color = error ? '' : 'var(--ok)';
 };
+
+// ---- modo demo: datos ficticios solo en memoria ----
+function makeDemo() {
+  const rows = [];
+  let seed = 7;
+  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const samples = [
+    ['food', 'Restaurante Andino', [35000, 95000]],
+    ['groceries', 'PriceSmart', [180000, 320000]],
+    ['transport', 'Uber', [12000, 45000]],
+    ['shopping', 'Zara', [90000, 250000]],
+    ['entertainment', 'Cine Colombia', [25000, 60000]],
+    ['bills', 'Netflix', [30000, 45000]],
+    ['health', 'Farmacia', [15000, 80000]],
+    ['travel', 'Avianca', [300000, 600000]],
+  ];
+  const now = new Date();
+  for (let back = 0; back < 13; back++) {
+    const y = now.getFullYear(), m = now.getMonth() - back;
+    for (let k = 0; k < 14; k++) {
+      const [cat, merchant, [lo, hi]] = samples[Math.floor(rnd() * samples.length)];
+      const day = 1 + Math.floor(rnd() * 27);
+      rows.push({ id: rows.length + 1, amount: Math.round(lo + rnd() * (hi - lo)), kind: 'gasto',
+                  category: cat, merchant, source: 'manual', occurred_at: new Date(y, m, day, 12).toISOString() });
+    }
+    rows.push({ id: rows.length + 1, amount: 3500000, kind: 'ingreso', category: 'income',
+                merchant: 'Nómina', source: 'manual', occurred_at: new Date(y, m, 15, 12).toISOString() });
+  }
+  return rows;
+}
+function startDemo() {
+  DEMO = true;
+  demoRows = makeDemo();
+  demoBudgets = { food: 600000, groceries: 900000, transport: 250000, shopping: 300000,
+                  entertainment: 150000, bills: 200000, health: 120000, travel: 500000 };
+  $('demoBanner').classList.remove('hidden');
+  $('login').classList.add('hidden');
+  showApp();
+}
+function exitDemo() {
+  DEMO = false;
+  demoRows = []; demoBudgets = {};
+  $('demoBanner').classList.add('hidden');
+  $('app').classList.add('hidden');
+  $('tabs').classList.add('hidden');
+  $('login').classList.remove('hidden');
+}
 
 init();
 </script>
