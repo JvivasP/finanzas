@@ -104,6 +104,10 @@
         <h2>Ingresos del mes</h2>
         <div class="mute" id="incomeTotal">—</div>
       </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Gastos recientes</h2>
+        <div class="list" id="recent"></div>
+      </div>
     </div>
 
     <!-- AÑO -->
@@ -175,7 +179,10 @@ const SUPABASE_KEY = 'sb_publishable_CewhNpBuhZ72fEm3xQu7qw_J28gRNcl';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 let DEMO = false;
-const T = name => (DEMO ? 'demo_' : '') + name; // tabla real o de demo
+// Mientras tanto, lectura y escritura usan las tablas demo_* aunque haya sesión iniciada.
+const USE_DEMO_DATA = true;
+const isDemo = () => DEMO || USE_DEMO_DATA;
+const T = name => (isDemo() ? 'demo_' : '') + name;
 
 // id, nombre, color, emoji
 const CATS = [
@@ -225,6 +232,7 @@ function buildChips() {
 }
 
 function showApp() {
+  $('demoBanner').classList.toggle('hidden', !isDemo());
   $('login').classList.add('hidden');
   $('app').classList.remove('hidden');
   $('tabs').classList.remove('hidden');
@@ -295,6 +303,16 @@ async function refreshMonth() {
   $('savMonth').textContent = 'Este mes: ' + money(sv.filter(r => r.occurred_at >= fromISO && r.occurred_at < toISO)
     .reduce((a, r) => a + Number(r.amount), 0));
 
+  const { data: rec } = await sb.from(T('payments')).select('*').order('occurred_at', { ascending: false }).limit(8);
+  $('recent').innerHTML = (rec || []).map(r => {
+    const meta = META[r.category] || META.other;
+    const d = new Date(r.occurred_at).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
+    const income = r.kind === 'ingreso';
+    return `<div class="row"><span><span class="dot" style="--c:${meta.color}"></span>${meta.emoji} ${r.merchant || meta.name}
+      <br><span class="mute" style="font-size:12px">${d} · ${meta.name}</span></span>
+      <b style="color:${income ? 'var(--ok)' : 'inherit'}">${income ? '+' : '−'}${money(r.amount)}</b></div>`;
+  }).join('') || '<div class="mute">Sin movimientos todavía.</div>';
+
   cards.innerHTML = EXPENSE.map(([cat, name, color, emoji]) => {
     const used = sum(rows, r => r.kind === 'gasto' && r.category === cat);
     const limit = lim[cat] || 0;
@@ -351,7 +369,7 @@ $('saveTx').onclick = async () => {
     source: 'manual'
   };
   let error = null;
-  if (DEMO) ({ error } = await sb.from('demo_payments').insert(payload));
+  if (isDemo()) ({ error } = await sb.from('demo_payments').insert(payload));
   else {
     const { data: { user } } = await sb.auth.getUser();
     ({ error } = await sb.from('payments').insert({ user_id: user.id, ...payload }));
@@ -367,7 +385,7 @@ async function saveSaving(amount) {
     occurred_at: new Date($('date').value + 'T12:00:00').toISOString()
   };
   let error = null;
-  if (DEMO) ({ error } = await sb.from('demo_savings').insert(row));
+  if (isDemo()) ({ error } = await sb.from('demo_savings').insert(row));
   else {
     const { data: { user } } = await sb.auth.getUser();
     ({ error } = await sb.from('savings').insert({ user_id: user.id, ...row }));
@@ -388,7 +406,7 @@ async function buildBudgetEditor() {
 $('saveBudgets').onclick = async () => {
   const picked = [...document.querySelectorAll('[data-cat]')].filter(i => i.value !== '');
   let error = null;
-  if (DEMO) ({ error } = await sb.from('demo_budgets').upsert(
+  if (isDemo()) ({ error } = await sb.from('demo_budgets').upsert(
     picked.map(i => ({ category: i.dataset.cat, monthly_limit: Number(i.value) }))));
   else {
     const { data: { user } } = await sb.auth.getUser();
