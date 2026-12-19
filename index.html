@@ -94,6 +94,11 @@
         <div class="bar"><i id="heroBar" style="width:0%"></i></div>
         <div class="sub" id="heroSub" style="margin-top:10px"></div>
       </div>
+      <div class="card" style="background:linear-gradient(135deg,#0E7C86,#2F8A52);color:#fff;border-radius:22px">
+        <div style="opacity:.85;font-size:14px">Ahorrado en total</div>
+        <div id="savTotal" style="font-size:34px;font-weight:700;letter-spacing:-.5px;margin:4px 0">—</div>
+        <div id="savMonth" style="font-size:14px;opacity:.9"></div>
+      </div>
       <div class="cats" id="catCards"></div>
       <div class="card" style="margin-top:14px">
         <h2>Ingresos del mes</h2>
@@ -128,9 +133,11 @@
       <div class="seg">
         <button id="kGasto" class="on" data-kind="gasto">Gasto</button>
         <button id="kIngreso" data-kind="ingreso">Ingreso</button>
+        <button id="kAhorro" data-kind="ahorro">Ahorro</button>
       </div>
       <div class="card stack">
         <input id="amount" type="number" inputmode="decimal" placeholder="Monto en COP" style="font-size:28px;font-weight:700;text-align:center">
+        <label id="wrap" class="hidden" style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="withdraw" style="width:auto">Es un retiro de mis ahorros</label>
         <div class="chips" id="chipCats"></div>
         <input id="merchant" placeholder="Comercio o descripción">
         <input id="date" type="date">
@@ -167,7 +174,7 @@ const SUPABASE_URL = 'https://dwsbjnvyklhstuslcjdj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_CewhNpBuhZ72fEm3xQu7qw_J28gRNcl';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-let DEMO = false, demoRows = [], demoBudgets = {};
+let DEMO = false, demoRows = [], demoBudgets = {}, demoSavings = [];
 
 // id, nombre, color, emoji
 const CATS = [
@@ -245,6 +252,12 @@ async function budgets() {
   const { data } = await sb.from('budgets').select('category, monthly_limit');
   return Object.fromEntries((data || []).map(b => [b.category, Number(b.monthly_limit)]));
 }
+async function savingsAll() {
+  if (DEMO) return demoSavings;
+  const { data, error } = await sb.from('savings').select('amount, occurred_at, note').order('occurred_at', { ascending:false });
+  if (error) return [];
+  return data || [];
+}
 async function payments(from, to) {
   if (DEMO) return demoRows
     .filter(r => r.occurred_at >= from && r.occurred_at < to)
@@ -279,6 +292,12 @@ async function refreshMonth() {
     $('heroSub').textContent = 'Define presupuestos en la pestaña Presupuesto para ver cuánto te queda.';
   }
   $('incomeTotal').textContent = money(sum(rows, r => r.kind === 'ingreso'));
+
+  const sv = await savingsAll();
+  const fromISO = new Date(y, m - 1, 1).toISOString(), toISO = new Date(y, m, 1).toISOString();
+  $('savTotal').textContent = money(sv.reduce((a, r) => a + Number(r.amount), 0));
+  $('savMonth').textContent = 'Este mes: ' + money(sv.filter(r => r.occurred_at >= fromISO && r.occurred_at < toISO)
+    .reduce((a, r) => a + Number(r.amount), 0));
 
   cards.innerHTML = EXPENSE.map(([cat, name, color, emoji]) => {
     const used = sum(rows, r => r.kind === 'gasto' && r.category === cat);
@@ -320,10 +339,14 @@ document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => {
   kind = b.dataset.kind;
   $('kGasto').classList.toggle('on', kind === 'gasto');
   $('kIngreso').classList.toggle('on', kind === 'ingreso');
+  $('kAhorro').classList.toggle('on', kind === 'ahorro');
+  $('chipCats').classList.toggle('hidden', kind === 'ahorro');
+  $('wrap').classList.toggle('hidden', kind !== 'ahorro');
 });
 $('saveTx').onclick = async () => {
   const amount = Number($('amount').value);
   if (!(amount > 0)) { $('addMsg').textContent = 'Escribe un monto mayor que cero.'; return; }
+  if (kind === 'ahorro') return saveSaving(amount);
   const payload = {
     amount, kind,
     category: kind === 'ingreso' ? 'income' : chosen,
@@ -340,6 +363,22 @@ $('saveTx').onclick = async () => {
   $('addMsg').textContent = error ? error.message : '¡Guardado!';
   if (!error) { $('amount').value = ''; $('merchant').value = ''; }
 };
+
+async function saveSaving(amount) {
+  const row = {
+    amount: $('withdraw').checked ? -amount : amount,
+    note: $('merchant').value.trim(),
+    occurred_at: new Date($('date').value + 'T12:00:00').toISOString()
+  };
+  let error = null;
+  if (DEMO) demoSavings.push(row);
+  else {
+    const { data: { user } } = await sb.auth.getUser();
+    ({ error } = await sb.from('savings').insert({ user_id: user.id, ...row }));
+  }
+  $('addMsg').textContent = error ? error.message : '¡Guardado!';
+  if (!error) { $('amount').value = ''; $('merchant').value = ''; $('withdraw').checked = false; }
+}
 
 // ---- presupuesto ----
 async function buildBudgetEditor() {
@@ -392,9 +431,19 @@ function makeDemo() {
   }
   return rows;
 }
+function makeDemoSavings() {
+  const now = new Date();
+  const out = [];
+  for (let back = 12; back >= 0; back--) {
+    out.push({ amount: 400000, note: 'Ahorro mensual', occurred_at: new Date(now.getFullYear(), now.getMonth() - back, 16, 12).toISOString() });
+  }
+  out.push({ amount: -250000, note: 'Retiro para viaje', occurred_at: new Date(now.getFullYear(), now.getMonth() - 2, 22, 12).toISOString() });
+  return out;
+}
 function startDemo() {
   DEMO = true;
   demoRows = makeDemo();
+  demoSavings = makeDemoSavings();
   demoBudgets = { food: 600000, groceries: 900000, transport: 250000, shopping: 300000,
                   entertainment: 150000, bills: 200000, health: 120000, travel: 500000 };
   $('demoBanner').classList.remove('hidden');
@@ -403,7 +452,7 @@ function startDemo() {
 }
 function exitDemo() {
   DEMO = false;
-  demoRows = []; demoBudgets = {};
+  demoRows = []; demoBudgets = {}; demoSavings = [];
   $('demoBanner').classList.add('hidden');
   $('app').classList.add('hidden');
   $('tabs').classList.add('hidden');
