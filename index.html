@@ -424,8 +424,6 @@ function startDemo() {
   $('demoBanner').classList.remove('hidden');
   $('login').classList.add('hidden');
   showApp();
-  // Refresca la pantalla de inicio cada 8 s para ver gastos agregados desde el chat
-  demoTimer = setInterval(() => { if (!$('vHome').classList.contains('hidden')) refreshMonth(); }, 8000);
 }
 function exitDemo() {
   DEMO = false;
@@ -435,6 +433,11 @@ function exitDemo() {
   $('tabs').classList.add('hidden');
   $('login').classList.remove('hidden');
 }
+
+// Refresca la pantalla de inicio cada 8 s (gastos agregados desde el chat o desde otro teléfono)
+setInterval(() => {
+  if (!$('app').classList.contains('hidden') && !$('vHome').classList.contains('hidden')) refreshMonth();
+}, 8000);
 
 init();
 </script>
