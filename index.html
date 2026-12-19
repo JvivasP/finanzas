@@ -174,7 +174,8 @@ const SUPABASE_URL = 'https://dwsbjnvyklhstuslcjdj.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_CewhNpBuhZ72fEm3xQu7qw_J28gRNcl';
 const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
-let DEMO = false, demoRows = [], demoBudgets = {}, demoSavings = [];
+let DEMO = false;
+const T = name => (DEMO ? 'demo_' : '') + name; // tabla real o de demo
 
 // id, nombre, color, emoji
 const CATS = [
@@ -248,21 +249,16 @@ $('year').onchange = refreshYear;
 
 // ---- data ----
 async function budgets() {
-  if (DEMO) return { ...demoBudgets };
-  const { data } = await sb.from('budgets').select('category, monthly_limit');
+  const { data } = await sb.from(T('budgets')).select('category, monthly_limit');
   return Object.fromEntries((data || []).map(b => [b.category, Number(b.monthly_limit)]));
 }
 async function savingsAll() {
-  if (DEMO) return demoSavings;
-  const { data, error } = await sb.from('savings').select('amount, occurred_at, note').order('occurred_at', { ascending:false });
+  const { data, error } = await sb.from(T('savings')).select('amount, occurred_at, note').order('occurred_at', { ascending:false });
   if (error) return [];
   return data || [];
 }
 async function payments(from, to) {
-  if (DEMO) return demoRows
-    .filter(r => r.occurred_at >= from && r.occurred_at < to)
-    .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
-  const { data, error } = await sb.from('payments').select('*')
+  const { data, error } = await sb.from(T('payments')).select('*')
     .gte('occurred_at', from).lt('occurred_at', to).order('occurred_at', { ascending:false });
   if (error) throw error;
   return data || [];
@@ -355,7 +351,7 @@ $('saveTx').onclick = async () => {
     source: 'manual'
   };
   let error = null;
-  if (DEMO) demoRows.push({ id: Date.now(), ...payload });
+  if (DEMO) ({ error } = await sb.from('demo_payments').insert(payload));
   else {
     const { data: { user } } = await sb.auth.getUser();
     ({ error } = await sb.from('payments').insert({ user_id: user.id, ...payload }));
@@ -371,7 +367,7 @@ async function saveSaving(amount) {
     occurred_at: new Date($('date').value + 'T12:00:00').toISOString()
   };
   let error = null;
-  if (DEMO) demoSavings.push(row);
+  if (DEMO) ({ error } = await sb.from('demo_savings').insert(row));
   else {
     const { data: { user } } = await sb.auth.getUser();
     ({ error } = await sb.from('savings').insert({ user_id: user.id, ...row }));
@@ -392,7 +388,8 @@ async function buildBudgetEditor() {
 $('saveBudgets').onclick = async () => {
   const picked = [...document.querySelectorAll('[data-cat]')].filter(i => i.value !== '');
   let error = null;
-  if (DEMO) picked.forEach(i => demoBudgets[i.dataset.cat] = Number(i.value));
+  if (DEMO) ({ error } = await sb.from('demo_budgets').upsert(
+    picked.map(i => ({ category: i.dataset.cat, monthly_limit: Number(i.value) }))));
   else {
     const { data: { user } } = await sb.auth.getUser();
     const rows = picked.map(i => ({ user_id: user.id, category: i.dataset.cat, monthly_limit: Number(i.value) }));
@@ -402,57 +399,19 @@ $('saveBudgets').onclick = async () => {
   $('budgetMsg').style.color = error ? '' : 'var(--ok)';
 };
 
-// ---- modo demo: datos ficticios solo en memoria ----
-function makeDemo() {
-  const rows = [];
-  let seed = 7;
-  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  const samples = [
-    ['food', 'Restaurante Andino', [35000, 95000]],
-    ['groceries', 'PriceSmart', [180000, 320000]],
-    ['transport', 'Uber', [12000, 45000]],
-    ['shopping', 'Zara', [90000, 250000]],
-    ['entertainment', 'Cine Colombia', [25000, 60000]],
-    ['bills', 'Netflix', [30000, 45000]],
-    ['health', 'Farmacia', [15000, 80000]],
-    ['travel', 'Avianca', [300000, 600000]],
-  ];
-  const now = new Date();
-  for (let back = 0; back < 13; back++) {
-    const y = now.getFullYear(), m = now.getMonth() - back;
-    for (let k = 0; k < 14; k++) {
-      const [cat, merchant, [lo, hi]] = samples[Math.floor(rnd() * samples.length)];
-      const day = 1 + Math.floor(rnd() * 27);
-      rows.push({ id: rows.length + 1, amount: Math.round(lo + rnd() * (hi - lo)), kind: 'gasto',
-                  category: cat, merchant, source: 'manual', occurred_at: new Date(y, m, day, 12).toISOString() });
-    }
-    rows.push({ id: rows.length + 1, amount: 3500000, kind: 'ingreso', category: 'income',
-                merchant: 'Nómina', source: 'manual', occurred_at: new Date(y, m, 15, 12).toISOString() });
-  }
-  return rows;
-}
-function makeDemoSavings() {
-  const now = new Date();
-  const out = [];
-  for (let back = 12; back >= 0; back--) {
-    out.push({ amount: 400000, note: 'Ahorro mensual', occurred_at: new Date(now.getFullYear(), now.getMonth() - back, 16, 12).toISOString() });
-  }
-  out.push({ amount: -250000, note: 'Retiro para viaje', occurred_at: new Date(now.getFullYear(), now.getMonth() - 2, 22, 12).toISOString() });
-  return out;
-}
+// ---- modo demo: datos ficticios en tablas demo_* de Supabase (sin tu cuenta) ----
+let demoTimer = null;
 function startDemo() {
   DEMO = true;
-  demoRows = makeDemo();
-  demoSavings = makeDemoSavings();
-  demoBudgets = { food: 600000, groceries: 900000, transport: 250000, shopping: 300000,
-                  entertainment: 150000, bills: 200000, health: 120000, travel: 500000 };
   $('demoBanner').classList.remove('hidden');
   $('login').classList.add('hidden');
   showApp();
+  // Refresca la pantalla de inicio cada 8 s para ver gastos agregados desde el chat
+  demoTimer = setInterval(() => { if (!$('vHome').classList.contains('hidden')) refreshMonth(); }, 8000);
 }
 function exitDemo() {
   DEMO = false;
-  demoRows = []; demoBudgets = {}; demoSavings = [];
+  clearInterval(demoTimer);
   $('demoBanner').classList.add('hidden');
   $('app').classList.add('hidden');
   $('tabs').classList.add('hidden');
