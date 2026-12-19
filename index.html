@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Finanzas">
+<meta name="theme-color" content="#f5f5f7">
+<title>Finanzas</title>
+<style>
+  :root { --bg:#f5f5f7; --card:#fff; --ink:#1d1d1f; --mute:#86868b; --line:#e5e5ea; --accent:#2f6db5; --bad:#c2413b; --warn:#d9822b; --ok:#2f8a52; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, "DM Sans", sans-serif; background:var(--bg); color:var(--ink); padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom); }
+  main { max-width:560px; margin:0 auto; padding:16px 0 80px; }
+  h1 { font-size:28px; margin:8px 0 4px; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  .card { background:var(--card); border-radius:18px; padding:18px; margin-bottom:14px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+  .big { font-size:36px; font-weight:700; letter-spacing:-.5px; }
+  .mute { color:var(--mute); font-size:14px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); font-size:15px; }
+  .row:last-child { border-bottom:0; }
+  .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin-top:6px; }
+  .bar > i { display:block; height:100%; background:var(--ok); border-radius:99px; }
+  .bar.warn > i { background:var(--warn); } .bar.bad > i { background:var(--bad); }
+  input, select, button { font:inherit; font-size:16px; border-radius:12px; border:1px solid var(--line); padding:12px; width:100%; background:#fff; color:var(--ink); }
+  button { background:var(--accent); color:#fff; border:0; font-weight:600; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--accent); border:1px solid var(--line); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .stack { display:grid; gap:10px; }
+  .tabs { display:flex; gap:8px; margin:12px 0; }
+  .tabs button { flex:1; background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .months { display:grid; grid-template-columns:repeat(12,1fr); gap:4px; align-items:end; height:120px; }
+  .months div { background:var(--accent); border-radius:4px 4px 0 0; min-height:2px; opacity:.85; }
+  .months small { display:block; text-align:center; font-size:10px; color:var(--mute); margin-top:4px; }
+  .hidden { display:none !important; }
+  .err { color:var(--bad); font-size:14px; min-height:18px; }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- LOGIN -->
+  <section id="login" class="hidden">
+    <h1>Finanzas</h1>
+    <div class="card stack">
+      <p class="mute" style="margin:0">Te enviamos un enlace al correo para entrar. Ábrelo desde este mismo teléfono.</p>
+      <input id="email" type="email" placeholder="tu@correo.com" autocomplete="email">
+      <button id="sendLink">Enviar enlace</button>
+      <div id="loginMsg" class="err"></div>
+    </div>
+  </section>
+
+  <!-- APP -->
+  <section id="app" class="hidden">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h1>Finanzas</h1>
+      <button class="ghost" id="logout" style="width:auto;padding:8px 14px;font-size:14px">Salir</button>
+    </div>
+
+    <div class="card stack">
+      <div class="grid2">
+        <div><div class="mute">Mes</div><input id="month" type="month"></div>
+        <div><div class="mute">Año</div><input id="year" type="number" min="2000" max="2100"></div>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button id="tabMonth" class="on">Mes</button>
+      <button id="tabYear">Año</button>
+      <button id="tabAdd">Agregar</button>
+    </div>
+
+    <!-- MES -->
+    <section id="viewMonth">
+      <div class="card">
+        <div class="mute">Gastado este mes</div>
+        <div class="big" id="monthSpent">—</div>
+        <div class="mute" id="monthIncome"></div>
+      </div>
+      <div class="card">
+        <h2>Presupuesto por categoría</h2>
+        <div id="budgetList"></div>
+      </div>
+    </section>
+
+    <!-- AÑO -->
+    <section id="viewYear" class="hidden">
+      <div class="card">
+        <div class="mute">Gastado en el año</div>
+        <div class="big" id="yearSpent">—</div>
+        <div class="mute" id="yearIncome"></div>
+      </div>
+      <div class="card">
+        <h2>Gasto por mes</h2>
+        <div class="months" id="yearBars"></div>
+      </div>
+      <div class="card">
+        <h2>Por categoría</h2>
+        <div id="yearCats"></div>
+      </div>
+    </section>
+
+    <!-- AGREGAR -->
+    <section id="viewAdd" class="hidden">
+      <div class="card stack">
+        <h2>Nuevo movimiento</h2>
+        <div class="grid2">
+          <select id="kind"><option value="gasto">Gasto</option><option value="ingreso">Ingreso</option></select>
+          <input id="amount" type="number" inputmode="decimal" placeholder="Monto (COP)">
+        </div>
+        <select id="category"></select>
+        <input id="merchant" placeholder="Comercio o descripción">
+        <input id="date" type="date">
+        <button id="saveTx">Guardar</button>
+        <div id="addMsg" class="err"></div>
+      </div>
+
+      <div class="card">
+        <h2>Presupuesto mensual</h2>
+        <div class="stack" id="budgetEditor"></div>
+        <button id="saveBudgets" style="margin-top:12px">Guardar presupuestos</button>
+        <div id="budgetMsg" class="err"></div>
+      </div>
+    </section>
+  </section>
+
+</main>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const SUPABASE_URL = 'https://dwsbjnvyklhstuslcjdj.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_CewhNpBuhZ72fEm3xQu7qw_J28gRNcl';
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const CATS = [
+  ['food','Comida'], ['groceries','Mercado'], ['transport','Transporte'], ['shopping','Compras'],
+  ['entertainment','Entretenimiento'], ['bills','Cuentas y suscripciones'], ['health','Salud'],
+  ['travel','Viajes'], ['savings','Ahorro'], ['other','Otros']
+];
+const LABEL = Object.fromEntries(CATS);
+const money = n => new Intl.NumberFormat('es-CO', { style:'currency', currency:'COP', maximumFractionDigits:0 }).format(n || 0);
+const $ = id => document.getElementById(id);
+
+// ---- auth ----
+async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) showApp(); else $('login').classList.remove('hidden');
+  sb.auth.onAuthStateChange((event, s) => {
+    if (s) { if ($('app').classList.contains('hidden')) showApp(); }
+    else if (event === 'SIGNED_OUT') { $('app').classList.add('hidden'); $('login').classList.remove('hidden'); }
+  });
+}
+$('sendLink').onclick = async () => {
+  const email = $('email').value.trim();
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split('#')[0] } });
+  $('loginMsg').textContent = error ? error.message : 'Revisa tu correo y abre el enlace.';
+};
+$('logout').onclick = () => sb.auth.signOut();
+
+// ---- setup ----
+const now = new Date();
+$('month').value = now.toISOString().slice(0, 7);
+$('year').value = now.getFullYear();
+$('date').value = now.toISOString().slice(0, 10);
+for (const [v, l] of CATS) $('category').insertAdjacentHTML('beforeend', `<option value="${v}">${l}</option>`);
+
+function showApp() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  buildBudgetEditor();
+  refreshMonth();
+}
+
+// ---- tabs ----
+const views = { month:'viewMonth', year:'viewYear', add:'viewAdd' };
+function show(name) {
+  for (const k in views) $(views[k]).classList.toggle('hidden', k !== name);
+  for (const [btn, k] of [['tabMonth','month'],['tabYear','year'],['tabAdd','add']]) $(btn).classList.toggle('on', k === name);
+  if (name === 'year') refreshYear();
+  if (name === 'month') refreshMonth();
+}
+$('tabMonth').onclick = () => show('month');
+$('tabYear').onclick = () => show('year');
+$('tabAdd').onclick = () => show('add');
+$('month').onchange = refreshMonth;
+$('year').onchange = refreshYear;
+
+// ---- data ----
+async function budgets() {
+  const { data } = await sb.from('budgets').select('category, monthly_limit');
+  return Object.fromEntries((data || []).map(b => [b.category, Number(b.monthly_limit)]));
+}
+async function payments(from, to) {
+  const { data, error } = await sb.from('payments').select('*')
+    .gte('occurred_at', from).lt('occurred_at', to).order('occurred_at', { ascending:false });
+  if (error) throw error;
+  return data || [];
+}
+const sum = (rows, pred) => rows.filter(pred).reduce((s, r) => s + Number(r.amount), 0);
+
+async function refreshMonth() {
+  const [y, m] = $('month').value.split('-').map(Number);
+  const from = new Date(y, m - 1, 1).toISOString();
+  const to = new Date(y, m, 1).toISOString();
+  const [rows, lim] = await Promise.all([payments(from, to), budgets()]);
+  const spent = sum(rows, r => r.kind === 'gasto');
+  $('monthSpent').textContent = money(spent);
+  $('monthIncome').textContent = 'Ingresos: ' + money(sum(rows, r => r.kind === 'ingreso'));
+
+  const list = $('budgetList');
+  list.innerHTML = '';
+  for (const [cat, label] of CATS) {
+    const used = sum(rows, r => r.kind === 'gasto' && r.category === cat);
+    const limit = lim[cat] || 0;
+    if (!used && !limit) continue;
+    const pct = limit ? Math.min(100, used / limit * 100) : 0;
+    const cls = limit && used > limit ? 'bad' : limit && used >= limit * 0.8 ? 'warn' : '';
+    list.insertAdjacentHTML('beforeend', `
+      <div class="row"><span>${label}</span><span>${money(used)}${limit ? ' / ' + money(limit) : ''}</span></div>
+      ${limit ? `<div class="bar ${cls}"><i style="width:${pct}%"></i></div>` : ''}`);
+  }
+  if (!list.innerHTML) list.innerHTML = '<div class="mute">Sin movimientos este mes.</div>';
+}
+
+async function refreshYear() {
+  const y = Number($('year').value);
+  const rows = await payments(new Date(y,0,1).toISOString(), new Date(y+1,0,1).toISOString());
+  $('yearSpent').textContent = money(sum(rows, r => r.kind === 'gasto'));
+  $('yearIncome').textContent = 'Ingresos: ' + money(sum(rows, r => r.kind === 'ingreso'));
+
+  const perMonth = Array(12).fill(0);
+  rows.filter(r => r.kind === 'gasto').forEach(r => perMonth[new Date(r.occurred_at).getMonth()] += Number(r.amount));
+  const max = Math.max(1, ...perMonth);
+  const names = ['E','F','M','A','M','J','J','A','S','O','N','D'];
+  $('yearBars').innerHTML = perMonth.map((v, i) =>
+    `<div style="height:${Math.max(2, v / max * 100)}%" title="${money(v)}"><small>${names[i]}</small></div>`).join('');
+
+  const cats = $('yearCats');
+  cats.innerHTML = '';
+  for (const [cat, label] of CATS) {
+    const v = sum(rows, r => r.kind === 'gasto' && r.category === cat);
+    if (v) cats.insertAdjacentHTML('beforeend', `<div class="row"><span>${label}</span><span>${money(v)}</span></div>`);
+  }
+  if (!cats.innerHTML) cats.innerHTML = '<div class="mute">Sin gastos en el año.</div>';
+}
+
+// ---- add ----
+$('saveTx').onclick = async () => {
+  const amount = Number($('amount').value);
+  if (!(amount > 0)) { $('addMsg').textContent = 'Escribe un monto mayor que cero.'; return; }
+  const { data: { user } } = await sb.auth.getUser();
+  const { error } = await sb.from('payments').insert({
+    user_id: user.id,
+    amount,
+    kind: $('kind').value,
+    category: $('category').value,
+    merchant: $('merchant').value.trim(),
+    occurred_at: new Date($('date').value + 'T12:00:00').toISOString(),
+    source: 'manual'
+  });
+  $('addMsg').textContent = error ? error.message : 'Guardado.';
+  if (!error) { $('amount').value = ''; $('merchant').value = ''; }
+};
+
+async function buildBudgetEditor() {
+  const lim = await budgets();
+  $('budgetEditor').innerHTML = CATS.map(([v, l]) =>
+    `<div class="grid2"><label class="mute" style="align-self:center">${l}</label>
+     <input type="number" inputmode="decimal" data-cat="${v}" value="${lim[v] ?? ''}" placeholder="Sin límite"></div>`).join('');
+}
+$('saveBudgets').onclick = async () => {
+  const { data: { user } } = await sb.auth.getUser();
+  const rows = [...document.querySelectorAll('[data-cat]')]
+    .filter(i => i.value !== '')
+    .map(i => ({ user_id: user.id, category: i.dataset.cat, monthly_limit: Number(i.value) }));
+  const { error } = await sb.from('budgets').upsert(rows);
+  $('budgetMsg').textContent = error ? error.message : 'Presupuestos guardados.';
+  if (!error) refreshMonth();
+};
+
+init();
+</script>
+</body>
+</html>
